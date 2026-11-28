@@ -9,13 +9,18 @@ use std::sync::mpsc;
 pub use crate::mixer::Playback;
 
 mod consts {
-    pub const DEVICES: &[&str] = &["default\0", "pipewire\0"];
+    // FERRITE: "pulse" too. Under WSL there is no sound card, so "default"
+    // does not exist, but WSLg runs a PulseAudio server: with the ALSA pulse
+    // plugin installed (libasound2-plugins) this reaches it.
+    pub const DEVICES: &[&str] = &["default\0", "pipewire\0", "pulse\0"];
     pub const RATE: u32 = 44100;
     pub const CHANNELS: u32 = 2;
     pub const PCM_BUFFER_SIZE: ::std::os::raw::c_ulong = 4096;
 }
 
-unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
+// FERRITE: setup failures return a reason instead of panicking. A panic
+// killed the audio thread, and every later sound printed "Audio thread died".
+unsafe fn setup_pcm_device() -> Result<*mut sys::snd_pcm_t, &'static str> {
     let mut pcm_handle = std::ptr::null_mut();
 
     // Open the PCM device in playback mode
@@ -27,7 +32,7 @@ unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
             0,
         ) >= 0
     }) {
-        panic!("Can't open PCM device.");
+        return Err("no ALSA output device (tried default, pipewire and pulse)");
     }
 
     let mut hw_params: *mut sys::snd_pcm_hw_params_t = std::ptr::null_mut();
@@ -37,29 +42,29 @@ unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
     if sys::snd_pcm_hw_params_set_access(pcm_handle, hw_params, sys::SND_PCM_ACCESS_RW_INTERLEAVED)
         < 0
     {
-        panic!("Can't set interleaved mode");
+        return Err("Can't set interleaved mode");
     }
 
     if sys::snd_pcm_hw_params_set_format(pcm_handle, hw_params, sys::SND_PCM_FORMAT_FLOAT_LE) < 0 {
-        panic!("Can't set SND_PCM_FORMAT_FLOAT_LE format");
+        return Err("Can't set SND_PCM_FORMAT_FLOAT_LE format");
     }
     if sys::snd_pcm_hw_params_set_buffer_size(pcm_handle, hw_params, consts::PCM_BUFFER_SIZE) < 0 {
-        panic!("Cant's set buffer size");
+        return Err("Cant's set buffer size");
     }
     if sys::snd_pcm_hw_params_set_channels(pcm_handle, hw_params, consts::CHANNELS) < 0 {
-        panic!("Can't set channels number.");
+        return Err("Can't set channels number.");
     }
 
     let mut rate = consts::RATE;
     if sys::snd_pcm_hw_params_set_rate_near(pcm_handle, hw_params, &mut rate, std::ptr::null_mut())
         < 0
     {
-        panic!("Can't set rate.");
+        return Err("Can't set rate.");
     }
 
     // Write parameters
     if sys::snd_pcm_hw_params(pcm_handle, hw_params) < 0 {
-        panic!("Can't set harware parameters.");
+        return Err("Can't set harware parameters.");
     }
     sys::snd_pcm_hw_params_free(hw_params);
 
@@ -69,10 +74,10 @@ unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
     let mut sw_params: *mut sys::snd_pcm_sw_params_t = std::ptr::null_mut();
 
     if sys::snd_pcm_sw_params_malloc(&mut sw_params) < 0 {
-        panic!("cannot allocate software parameters structure");
+        return Err("cannot allocate software parameters structure");
     }
     if sys::snd_pcm_sw_params_current(pcm_handle, sw_params) < 0 {
-        panic!("cannot initialize software parameters structure");
+        return Err("cannot initialize software parameters structure");
     }
 
     // if sys::snd_pcm_sw_params_set_avail_min(
@@ -84,29 +89,42 @@ unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
     //     panic!("cannot set minimum available count");
     // }
     if sys::snd_pcm_sw_params_set_start_threshold(pcm_handle, sw_params, 0) < 0 {
-        panic!("cannot set start mode");
+        return Err("cannot set start mode");
     }
     if sys::snd_pcm_sw_params(pcm_handle, sw_params) < 0 {
-        panic!("cannot set software parameters");
+        return Err("cannot set software parameters");
     }
     sys::snd_pcm_sw_params_free(sw_params);
 
     if sys::snd_pcm_prepare(pcm_handle) < 0 {
-        panic!("cannot prepare audio interface for use");
+        return Err("cannot prepare audio interface for use");
     }
 
-    pcm_handle
+    Ok(pcm_handle)
 }
 
 unsafe fn audio_thread(mut mixer: crate::mixer::Mixer) {
     let mut buffer: Vec<f32> = vec![0.0; consts::PCM_BUFFER_SIZE as usize * 2];
 
-    let pcm_handle = setup_pcm_device();
+    let pcm_handle = match setup_pcm_device() {
+        Ok(handle) => handle,
+        Err(reason) => {
+            eprintln!("Sound is off ({}).", reason.trim_end_matches('.'));
+            if std::path::Path::new("/mnt/wslg").exists() {
+                eprintln!("On WSL, `sudo apt install libasound2-plugins` lets ALSA reach WSLg's PulseAudio server.");
+            }
+            return;
+        }
+    };
 
     loop {
         // Wait for PCM to be ready for next write (no timeout)
-        if sys::snd_pcm_wait(pcm_handle, -1) < 0 {
-            panic!("PCM device is not ready");
+        // FERRITE: an error here (a suspended or unplugged device) is
+        // recovered when ALSA can; otherwise sound stops and the game carries on.
+        let ready = sys::snd_pcm_wait(pcm_handle, -1);
+        if ready < 0 && sys::snd_pcm_recover(pcm_handle, ready, 1) < 0 {
+            eprintln!("Sound stopped: the ALSA output device failed.");
+            return;
         }
 
         // // find out how much space is available for playback data

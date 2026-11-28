@@ -74,6 +74,9 @@ PLATFORM NOTES
     screenshots in ~/Library/Application Support/FERRITE. The dedicated
     server is inside it:  /Applications/FERRITE.app/Contents/MacOS/ferrite-server
   Linux: needs X11, OpenGL and ALSA, which a normal desktop install has.
+  On Windows, play the Windows build rather than the Linux one under WSL:
+    WSL cannot see USB or Bluetooth controllers, and has sound only after
+    sudo apt install libasound2-plugins
 
 CONTROLS
   WASD move      Shift sprint     Space jump      Ctrl/C crouch

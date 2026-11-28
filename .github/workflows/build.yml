@@ -95,6 +95,13 @@ jobs:
           rustc --edition=2018 --test vendor/miniquad/src/event.rs -o "$exe"
           "$exe"
 
+      - name: Test X11 raw mouse motion
+        run: |
+          exe=target/raw-motion-tests
+          if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
+          rustc --edition=2018 --test vendor/miniquad/src/native/linux_x11/raw_motion.rs -o "$exe"
+          "$exe"
+
       - name: Build
         run: |
           mkdir -p out

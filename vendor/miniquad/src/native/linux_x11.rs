@@ -6,6 +6,7 @@ mod glx;
 mod keycodes;
 pub mod libx11;
 mod libx11_ex;
+mod raw_motion;
 mod x_cursor;
 mod xi_input;
 
@@ -241,8 +242,9 @@ impl X11Display {
             // GenericEvent
             35 if Some(event.xcookie.extension) == self.libxi.xi_extension_opcode => {
                 if event.xcookie.evtype == xi_input::XI_RawMotion {
-                    let (dx, dy) = self.libxi.read_cookie(&mut event.xcookie, self.display);
-                    event_handler.raw_mouse_motion(dx as f32, dy as f32);
+                    if let Some((dx, dy)) = self.libxi.read_cookie(&mut event.xcookie, self.display) {
+                        event_handler.raw_mouse_motion(dx as f32, dy as f32);
+                    }
                 }
             }
             _ => {}

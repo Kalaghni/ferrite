@@ -119,7 +119,7 @@ macro_rules! declare_module {
             $($s_vis $s_name: $s_type,)*
             $($f_vis $f_name: unsafe extern "C" fn ($($f_arg),*)$( -> $f_ret)?,)*
             $($v_vis $v_name: unsafe extern "C" fn ($($v_arg),*, ...)$( -> $v_ret)?,)*
-            $($vis $field: $field_ty)*
+            $($vis $field: $field_ty,)*
         }
         impl $name {
             pub fn try_load() -> Result<Self, $crate::native::module::Error> {

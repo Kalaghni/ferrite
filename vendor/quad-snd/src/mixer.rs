@@ -56,6 +56,9 @@ pub struct MixerControl {
     tx: mpsc::Sender<AudioMessage>,
     sound_id: Cell<u32>,
     play_id: Cell<u32>,
+    /// FERRITE: set once the audio thread is gone, so that is said once
+    /// rather than for every sound the game plays afterwards.
+    dead: Cell<bool>,
 }
 
 pub struct Playback {
@@ -79,9 +82,7 @@ impl MixerControl {
 
         let samples = take_stashed(data).unwrap_or_else(|| load_samples_from_file(data).unwrap());
 
-        self.tx
-            .send(crate::mixer::AudioMessage::AddSound(sound_id, samples))
-            .unwrap_or_else(|_| println!("Audio thread died"));
+        self.send(AudioMessage::AddSound(sound_id, samples));
         self.sound_id.set(sound_id + 1);
 
         sound_id
@@ -119,9 +120,9 @@ impl MixerControl {
     }
 
     fn send(&self, message: AudioMessage) {
-        self.tx
-            .send(message)
-            .unwrap_or_else(|_| println!("Audio thread died"))
+        if self.tx.send(message).is_err() && !self.dead.replace(true) {
+            eprintln!("Audio thread died: sound is off for this session.");
+        }
     }
 }
 
@@ -145,6 +146,7 @@ impl Mixer {
                 tx,
                 sound_id: Cell::new(0),
                 play_id: Cell::new(0),
+                dead: Cell::new(false),
             },
         )
     }

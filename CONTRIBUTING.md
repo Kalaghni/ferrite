@@ -35,8 +35,8 @@ cargo deny check            # advisories, bans, licences, sources (needs cargo i
 
 Tests run on Windows, Linux and macOS, and CI also smoke-tests the packaged
 server (`ferrite-server --bench 120 --bots 12`). If you touch
-`vendor/miniquad`, also run its mouse-button test (the command is in
-`vendor/miniquad/FERRITE-PATCH.md`).
+`vendor/miniquad`, also run its mouse-button and raw-motion tests (the
+commands are in `vendor/miniquad/FERRITE-PATCH.md`).
 
 Formatting follows `rustfmt.toml` (max width 140); clippy settings are in
 `clippy.toml`. A new dependency must have a licence `deny.toml` allows and
