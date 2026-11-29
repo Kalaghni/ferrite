@@ -16,8 +16,9 @@ What each FERRITE release added, newest first. The full notes for each release a
 - **v0.15.5.** Collateral damage: long-rifle rounds go through up to 3 enemies in a line, keeping 80% of their force through each, and two or more kills with one round scores a COLLATERAL (+50 per extra kill).
 - **v0.15.6.** Map scores for Relay and Spillway, a FORGE track, "Liquid Plasma" kept to the launcher, a file picker for the player icon, and drawn arrows in the launcher.
 - **v0.15.7.** Linux mouse look works with absolute pointers (WSL, VNC, remote desktops, VMs) instead of pinning the view to the ground, a y-only mouse movement is no longer read as x, and a Linux machine with no sound device says so once instead of printing "Audio thread died" for every sound.
+- **v0.15.8.** The Google Stadia controller works on Windows: its right trigger no longer tilts the view, and the view no longer locks to the sky after a trigger pull.
 
-No network protocol change (still 21). The new spawns come with the server. Custom maps can be played against bots on your own machine, and other players cannot join one yet. See the [v0.15.0](docs/release-notes/v0.15.0.md), [v0.15.1](docs/release-notes/v0.15.1.md), [v0.15.2](docs/release-notes/v0.15.2.md), [v0.15.3](docs/release-notes/v0.15.3.md), [v0.15.4](docs/release-notes/v0.15.4.md), [v0.15.5](docs/release-notes/v0.15.5.md), [v0.15.6](docs/release-notes/v0.15.6.md) and [v0.15.7](docs/release-notes/v0.15.7.md) release notes.
+No network protocol change (still 21). The new spawns come with the server. Custom maps can be played against bots on your own machine, and other players cannot join one yet. See the [v0.15.0](docs/release-notes/v0.15.0.md), [v0.15.1](docs/release-notes/v0.15.1.md), [v0.15.2](docs/release-notes/v0.15.2.md), [v0.15.3](docs/release-notes/v0.15.3.md), [v0.15.4](docs/release-notes/v0.15.4.md), [v0.15.5](docs/release-notes/v0.15.5.md), [v0.15.6](docs/release-notes/v0.15.6.md), [v0.15.7](docs/release-notes/v0.15.7.md) and [v0.15.8](docs/release-notes/v0.15.8.md) release notes.
 
 ## v0.14
 

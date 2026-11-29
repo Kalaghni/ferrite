@@ -244,8 +244,35 @@ struct Controller {
     enabled: bool,
 }
 
+/// SDL mappings that correct the database gilrs ships with.
+///
+/// On Windows gilrs reads non-Xbox pads through Windows.Gaming.Input, which
+/// lists a HID pad's axes in usage order (X, Y, Z, Rz, then the accelerator
+/// and brake triggers), as Linux does. The bundled Windows entry for the
+/// Stadia controller has DirectInput's numbering, so its right trigger
+/// (a4) drove the right stick's Y: pulling it tilted the view, and a released
+/// trigger rests at the bottom of its range, which read as the stick held
+/// up and pinned the view to the sky. Buttons and the hat keep the bundled
+/// numbering, which matches HID order.
+const MAPPING_FIXES: &str = "03000000d11800000094000000000000,Google Stadia Controller,a:b0,b:b1,x:b2,y:b3,\
+leftshoulder:b4,rightshoulder:b5,leftstick:b6,rightstick:b7,back:b8,start:b9,guide:b10,\
+dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,\
+righttrigger:a4,lefttrigger:a5,platform:Windows,";
+
+/// gilrs loads mappings given to the builder before its bundled database, so
+/// those would be overwritten; the SDL_GAMECONTROLLERCONFIG variable is read
+/// after it. Ours go first so a player's own variable still wins.
+fn install_mapping_fixes() {
+    const VAR: &str = "SDL_GAMECONTROLLERCONFIG";
+    let own = std::env::var(VAR).unwrap_or_default();
+    if !own.contains(MAPPING_FIXES) {
+        std::env::set_var(VAR, format!("{MAPPING_FIXES}\n{own}"));
+    }
+}
+
 impl Controller {
     fn new() -> Self {
+        install_mapping_fixes();
         // Disable the backend's default deadzone to avoid applying two curves.
         let result = GilrsBuilder::new().with_default_filters(false).with_force_feedback(false).build();
         let (backend, error) = match result {
@@ -476,6 +503,31 @@ mod tests {
         assert_eq!(controller.status(), "CONTROLLER DISABLED");
         assert!(!controller.frame.action(Action::Fire, false));
         assert_eq!(controller.frame.look, (0.0, 0.0));
+    }
+
+    #[test]
+    fn stadia_fix_keeps_triggers_off_the_sticks() {
+        let fields: Vec<&str> = MAPPING_FIXES.trim_end_matches(',').split(',').collect();
+        assert_eq!(fields[0], "03000000d11800000094000000000000", "the GUID gilrs builds for a Stadia pad on Windows");
+        let get = |key: &str| fields.iter().find_map(|f| f.strip_prefix(&format!("{key}:"))).unwrap();
+        assert_eq!(get("platform"), "Windows");
+        assert_eq!((get("rightx"), get("righty")), ("a2", "a3"));
+        assert_eq!((get("righttrigger"), get("lefttrigger")), ("a4", "a5"));
+        let mut sources: Vec<&str> =
+            fields[2..].iter().filter(|f| !f.starts_with("platform")).map(|f| f.split(':').nth(1).unwrap()).collect();
+        let count = sources.len();
+        sources.sort_unstable();
+        sources.dedup();
+        assert_eq!(sources.len(), count, "no input drives two controls");
+    }
+
+    #[test]
+    fn mapping_fixes_go_before_the_players_own_and_only_once() {
+        std::env::set_var("SDL_GAMECONTROLLERCONFIG", "mine");
+        install_mapping_fixes();
+        install_mapping_fixes();
+        let value = std::env::var("SDL_GAMECONTROLLERCONFIG").unwrap();
+        assert_eq!(value, format!("{MAPPING_FIXES}\nmine"));
     }
 
     #[test]
