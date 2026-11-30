@@ -74,6 +74,7 @@ pub struct Args {
     host: bool,
     menu_shot: Option<String>,
     pick_team: bool,
+    lobby_leave: bool,
     name: String,
     per_team: usize,
     /// Hosting: most bots in the match (None = fill every slot).
@@ -171,6 +172,7 @@ fn parse_args() -> Args {
         host: false,
         menu_shot: None,
         pick_team: false,
+        lobby_leave: false,
         name: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "Player".into()),
         per_team: 12,
         max_bots: None,
@@ -358,6 +360,10 @@ fn parse_args() -> Args {
             }
             "--pick-team" => {
                 a.pick_team = true;
+                used = 1;
+            }
+            "--lobby-leave" => {
+                a.lobby_leave = true;
                 used = 1;
             }
             "--host" => {
@@ -690,6 +696,8 @@ pub struct App {
     pub show_net: bool,
     /// The in-match team picker is open.
     pub team_pick: bool,
+    /// The lobby's leave overlay is open (Esc in the lobby).
+    pub lobby_leave: bool,
     /// Chosen sight per weapon id.
     pub sights: [u8; 20],
     pub stats: Stats,
@@ -807,6 +815,11 @@ impl App {
     /// The pause overlay is up: the mouse is free and the menu takes clicks.
     pub fn paused(&self) -> bool {
         !self.captured && !self.auto && !self.spectator && !self.lobby && !self.team_pick
+    }
+    /// The settings page is up, opened from the pause overlay or from the
+    /// lobby's leave overlay.
+    pub fn settings_shown(&self) -> bool {
+        self.pause_settings && (self.paused() || self.lobby_leave)
     }
     /// The loadout panel is on screen and takes clicks.
     pub fn loadout_shown(&self) -> bool {
@@ -1637,6 +1650,20 @@ fn world_gpu_from(world: &World, mesh: gfx::Mesh, scenery: gfx::Mesh, shadows: u
 
 /// Bring what the settings page changed into the match. `prefs` holds the
 /// settings last taken; returns whether the shadow quality changed.
+/// Open the settings page over the match or the lobby. It starts from what
+/// the match is using now (the keys may have changed sensitivity or stats).
+fn open_match_settings(app: &mut App, menu: &mut menu::Menu, prefs: &mut menu::Prefs) {
+    app.pause_settings = true;
+    menu.open_settings();
+    menu.sens = app.sens;
+    menu.volume = app.audio.volume;
+    menu.music_vol = app.music_vol;
+    menu.music_in_match = app.music_in_match;
+    menu.prefs.show_fps = app.show_net;
+    menu.prefs.fullscreen = is_fullscreen();
+    *prefs = menu.prefs.clone();
+}
+
 fn take_settings(app: &mut App, menu: &menu::Menu, prefs: &mut menu::Prefs, music: &mut Music, touch_flag: bool) -> bool {
     app.sens = menu.sens.clamp(0.0004, 0.01);
     app.audio.volume = menu.volume;
@@ -1885,6 +1912,7 @@ async fn play(
         music_vol: music.vol,
         show_net: prefs.show_fps,
         team_pick: false,
+        lobby_leave: false,
         sights: std::array::from_fn(|w| match args.sight {
             Some(s) => s.min(5),
             None => menu.sights[w],
@@ -2037,6 +2065,7 @@ async fn play(
                 && !app.pause_settings
                 && !app.team_pick
                 && !app.cine.on
+                && !app.lobby_leave
                 && (app.bind_pressed(Action::ChatAll) || app.bind_pressed(Action::ChatTeam))
             {
                 app.chat_open = true;
@@ -2091,7 +2120,7 @@ async fn play(
                 }
                 picked = true; // this click chose a team, it does not deploy
             }
-        } else if app.action_pressed(Action::ChangeTeam) && !app.spectator && !app.auto && !app.cine.on {
+        } else if app.action_pressed(Action::ChangeTeam) && !app.spectator && !app.auto && !app.cine.on && !app.lobby_leave {
             app.team_pick = true;
             app.captured = false;
         }
@@ -2113,11 +2142,17 @@ async fn play(
             app.mode_vote = 255;
             app.ready = false;
             app.loadout_open = false;
-            if !in_lobby && !app.auto && !app.spectator {
+            app.lobby_leave = in_lobby && args.lobby_leave; // a screenshot of the overlay
+            if in_lobby {
+                // Back from a round: the lobby is all menus, so the mouse is
+                // let go (it was still held from the match, which kept Esc
+                // and Q from doing anything here).
+                app.captured = false;
+            } else if !app.auto && !app.spectator {
                 app.captured = true; // the match is starting: take the mouse
             }
         }
-        if app.lobby && !app.spectator && !app.team_pick && !app.cine.on {
+        if app.lobby && !app.spectator && !app.team_pick && !app.cine.on && !app.lobby_leave {
             let before = (app.vote, app.ready, app.mode_vote);
             if pressed(mq::KeyCode::R) {
                 app.ready = !app.ready;
@@ -2172,7 +2207,7 @@ async fn play(
                 app.net.send_lobby(app.vote, app.ready, app.mode_vote);
             }
         }
-        if app.loadout_shown() && !picked && controller::left_pressed() {
+        if app.loadout_shown() && !app.lobby_leave && !picked && controller::left_pressed() {
             let (mx, my) = controller::mouse_position();
             let (kit, prim, side) = app.loadout();
             for (c, r, x, y, w, h) in hud::loadout_rects(mq::screen_width(), mq::screen_height(), kit, prim, side) {
@@ -2184,6 +2219,40 @@ async fn play(
         }
         let mut leave = false;
         if picked || app.team_pick {
+        } else if app.lobby && !app.spectator && !app.auto {
+            // Esc (or Q) asks before leaving the lobby; in the overlay Esc
+            // goes back, Enter or Q leaves.
+            let mut act = None;
+            if app.pause_settings {
+                // The settings page takes its own clicks and Escape.
+            } else if app.lobby_leave {
+                if back_pressed {
+                    act = Some(0);
+                } else if !typing() && (pressed(mq::KeyCode::Enter) || pressed(mq::KeyCode::KpEnter) || pressed(mq::KeyCode::Q)) {
+                    act = Some(2);
+                } else if controller::left_pressed() {
+                    let (mx, my) = controller::mouse_position();
+                    for (id, x, y, w, h) in hud::lobby_leave_rects(mq::screen_width(), mq::screen_height()) {
+                        if mx >= x && mx < x + w && my >= y && my < y + h {
+                            act = Some(id);
+                        }
+                    }
+                }
+            } else if back_pressed || (!typing() && pressed(mq::KeyCode::Q)) {
+                app.lobby_leave = true;
+                picked = true;
+                app.audio.play(Sfx::Step, 0.5);
+            }
+            match act {
+                Some(0) => app.lobby_leave = false,
+                Some(1) => open_match_settings(&mut app, menu, &mut prefs),
+                Some(2) => leave = true,
+                _ => {}
+            }
+            if act.is_some() {
+                picked = true;
+                app.audio.play(Sfx::Step, 0.5);
+            }
         } else if back_pressed && app.captured {
             app.captured = false;
             app.pause_settings = false;
@@ -2210,19 +2279,7 @@ async fn play(
                     app.captured = true;
                     app.loadout_open = app.alive;
                 }
-                Some(2) => {
-                    app.pause_settings = true;
-                    // The page starts from what the match is using now
-                    // (the keys may have changed sensitivity or stats).
-                    menu.open_settings();
-                    menu.sens = app.sens;
-                    menu.volume = app.audio.volume;
-                    menu.music_vol = app.music_vol;
-                    menu.music_in_match = app.music_in_match;
-                    menu.prefs.show_fps = app.show_net;
-                    menu.prefs.fullscreen = is_fullscreen();
-                    prefs = menu.prefs.clone();
-                }
+                Some(2) => open_match_settings(&mut app, menu, &mut prefs),
                 Some(3) => app.team_pick = true,
                 Some(4) => leave = true,
                 _ => {}
@@ -2248,7 +2305,11 @@ async fn play(
             app.last_mouse = mq::mouse_position();
         }
         if leave
-            || !app.team_pick && !picked && (!app.captured || app.spectator) && (pressed(mq::KeyCode::Q) || (app.spectator && back_pressed))
+            || !app.team_pick
+                && !picked
+                && !(app.lobby && !app.spectator && !app.auto)
+                && (!app.captured || app.spectator)
+                && (pressed(mq::KeyCode::Q) || (app.spectator && back_pressed))
         {
             break;
         }
@@ -3174,7 +3235,7 @@ async fn play(
             gpu.overlay(&over_mesh, mq::screen_width(), sh);
         }
 
-        if app.pause_settings && app.paused() {
+        if app.settings_shown() {
             if menu.match_settings(mq::screen_width(), mq::screen_height()) {
                 app.pause_settings = false;
             }

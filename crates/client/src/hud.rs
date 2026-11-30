@@ -587,7 +587,7 @@ fn draw_lobby(app: &App, snap: &ferrite_shared::proto::Snapshot, w: f32, h: f32)
         Hint::Key(&chat),
         Hint::Words("chat"),
         Hint::Gap,
-        Hint::Key("Q"),
+        Hint::Key("ESC"),
         Hint::Words("leave"),
     ];
     let vote_keys =
@@ -968,6 +968,59 @@ pub fn pause_rects(w: f32, h: f32, settings: bool) -> Vec<(u8, f32, f32, f32, f3
         }
     }
     v
+}
+
+/// Click targets of the lobby's leave overlay, laid out as the pause
+/// overlay's menu: 0 back to the lobby, 1 settings, 2 leave. Shared with
+/// the click handler.
+pub fn lobby_leave_rects(w: f32, h: f32) -> Vec<(u8, f32, f32, f32, f32)> {
+    pause_rects(w, h, false).into_iter().take(3).collect()
+}
+
+/// Esc in the lobby: asks before leaving, in the pause overlay's look,
+/// over the lobby.
+fn draw_lobby_leave(app: &App, w: f32, h: f32) {
+    use crate::ui::color as th;
+    use macroquad::prelude::{draw_texture_ex, vec2, DrawTextureParams};
+    let k = pause_scale(w, h);
+    let sz = |n: f32| (n * k).max(13.0);
+    let (mx, my) = crate::controller::mouse_position();
+    let over = |x: f32, y: f32, rw: f32, rh: f32| mx >= x && mx < x + rw && my >= y && my < y + rh;
+    draw_rectangle(0.0, 0.0, w, h, col(DARK, 0.9));
+    let x = 62.0 * k;
+    let mark_h = 330.0 * k * crate::ui::WORDMARK_ASPECT;
+    draw_texture_ex(
+        &app.art.wordmark,
+        52.0 * k,
+        30.0 * k,
+        macroquad::prelude::WHITE,
+        DrawTextureParams { dest_size: Some(vec2(330.0 * k, mark_h)), ..Default::default() },
+    );
+    if app.pause_settings {
+        // The menu draws the settings page over this, as in the launcher.
+        return;
+    }
+    draw_text("PRE-MATCH LOBBY", x + 2.0, 150.0 * k, sz(20.0), th::EMBER_BRIGHT);
+    draw_text("LEAVE?", x, 234.0 * k, 96.0 * k, th::WHITE);
+    draw_line(x, 256.0 * k, x + 420.0 * k, 256.0 * k, 1.0, th::STROKE);
+    let rects = lobby_leave_rects(w, h);
+    for &(id, bx, by, bw, bh) in &rects {
+        let hot = over(bx, by, bw, bh);
+        let (label, ink) = if id == 0 {
+            draw_rectangle(bx, by, bw, bh, if hot { th::EMBER_BRIGHT } else { th::EMBER });
+            ("BACK TO LOBBY", th::INK)
+        } else {
+            crate::ui::plate(bx, by, bw, bh, th::GLASS_STRONG, if hot { th::COBALT } else { th::STROKE });
+            (if id == 1 { "SETTINGS" } else { "LEAVE LOBBY" }, th::WHITE)
+        };
+        draw_text(label, bx + 28.0 * k, by + bh * 0.5 + 10.0 * k, sz(32.0), ink);
+        let nudge = if hot { 4.0 * k } else { 0.0 };
+        crate::ui::arrow(bx + bw - 40.0 * k + nudge, by + bh * 0.5, 24.0 * k, 3.0 * k, crate::ui::Point::Right, ink);
+    }
+    if let Some(&(_, _, by, _, bh)) = rects.last() {
+        let keys = [Hint::Key("ESC"), Hint::Words("back"), Hint::Gap, Hint::Key("ENTER"), Hint::Words("leave")];
+        hints(&keys, x, by + bh + 44.0 * k, sz(17.0), col(WHITE, 0.85), true);
+    }
 }
 
 /// The pause overlay: match control on the left, the state of the match
@@ -2056,10 +2109,13 @@ pub fn draw(app: &App, vp: &Mat4, now: f64, scoped: bool, tris: usize) -> Vec<Gu
     } else if app.paused() {
         icons.clear();
         draw_pause(app, snap, w, h);
+    } else if app.lobby_leave {
+        icons.clear();
+        draw_lobby_leave(app, w, h);
     }
 
     // Not under the settings page, where it would run through its text.
-    if app.show_net && !(app.pause_settings && app.paused()) {
+    if app.show_net && !app.settings_shown() {
         let s = &app.stats;
         let l = format!(
             "{:.0} fps | ping {:.0} ms | corrections {} (max {:.2} m) | {} tris | {} players drawn",
@@ -2075,9 +2131,11 @@ pub fn draw(app: &App, vp: &Mat4, now: f64, scoped: bool, tris: usize) -> Vec<Gu
     if now - app.net.last_recv > 2.0 {
         text_c("CONNECTION LOST - waiting for server", cx, cy - 60.0, 30.0, Color::new(1.0, 0.4, 0.2, 1.0));
     }
-    draw_chat(app, w, h, now);
-    if let Some(t) = &lobby_tip {
-        draw_tip(t, w, h);
+    if !app.lobby_leave {
+        draw_chat(app, w, h, now);
+        if let Some(t) = &lobby_tip {
+            draw_tip(t, w, h);
+        }
     }
     crate::touch::draw();
     icons
