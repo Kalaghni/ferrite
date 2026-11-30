@@ -59,8 +59,11 @@ jobs:
             os: windows-latest
           - name: linux-x64
             os: ubuntu-22.04 # older glibc, so the build runs on more distros
+          # An Intel Mac: the universal build cross-compiles both
+          # architectures from either kind, and GitHub's Apple Silicon queue
+          # has left release jobs unstarted for want of capacity.
           - name: macos-universal
-            os: macos-latest
+            os: macos-15-intel
     defaults:
       run:
         shell: bash
