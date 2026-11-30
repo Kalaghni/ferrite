@@ -30,6 +30,18 @@ a{color:#b7dcff}a:hover{color:#f6f3fa}
 @media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}.pf-cta,.pf-glass{transition:none}.pf-cta:hover{transform:none}}
 .pf-mono{font-family:ui-monospace,'Cascadia Mono',Consolas,monospace}
 @media (max-width: 560px){.pf-hero{min-height:620px !important}}
+/* Maps: on phones the grid becomes a swipe carousel, one map at a time with the next peeking in. */
+.pf-dots{display:none}
+@media (max-width: 720px){
+.pf-maps{display:flex !important;gap:12px !important;margin:0 -24px;padding:0 24px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 24px;overscroll-behavior-x:contain;scrollbar-width:none}
+.pf-maps::-webkit-scrollbar{display:none}
+.pf-maps>article{flex:0 0 calc(100% - 40px);min-width:0;aspect-ratio:auto !important;min-height:340px !important;scroll-snap-align:start}
+.pf-dots{display:flex;justify-content:center;gap:2px;margin-top:16px}
+.pf-dots button{width:24px;height:24px;padding:0;border:0;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.pf-dots button::before{content:"";width:8px;height:8px;background:#7881a8}
+.pf-dots button[aria-current="true"]::before{background:#ffae79}
+.pf-dots button:focus-visible{outline:2px solid #69adff;outline-offset:1px}
+}
 </style>
 </head>
 <body>
@@ -184,7 +196,7 @@ a{color:#b7dcff}a:hover{color:#f6f3fa}
 <p style="margin: 0 0 12px; font-size: 13px; letter-spacing: 0.08em; color: #ffae79">BATTLEFIELDS</p>
 <h2 style="margin: 0 0 16px; font-size: clamp(32px, 7vw, 44px); line-height: 1.08; font-weight: 700">Eight maps. Same front, different ground.</h2>
 <p style="margin: 0 0 40px; font-size: 17px; line-height: 1.6; color: #b5b6ce; max-width: 720px">Every map keeps the five-point line and mirrored routes for both sides. What changes is the ground between them, and what it does to you mid-round.</p>
-<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px">
+<div class="pf-maps" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px">
 <article style="position: relative; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; min-height: 300px; display: flex; align-items: flex-end; background: #1b2035; border: 1px solid rgba(180, 194, 225, 0.38)">
 <img src="assets/map-slag-cathedral.jpg" alt="Molten metal pouring into the lava runner beneath the galleries of Slag Cathedral" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover">
 <div style="position: relative; margin: 12px; padding: 14px 16px; border-radius: 9px; background: rgba(12, 16, 32, 0.88); display: flex; flex-direction: column; gap: 6px">
@@ -432,6 +444,37 @@ docker compose -f deploy/docker-compose.yml up -d</pre>
 
 </div>
 <script>
+// Maps carousel on phones: a dot per map, lit for the one in view; tap one to go there.
+(function () {
+  var track = document.querySelector(".pf-maps");
+  if (!track) return;
+  var cards = track.children, dots = document.createElement("div"), buttons = [];
+  dots.className = "pf-dots";
+  function go(i) {
+    var pad = parseFloat(getComputedStyle(track).scrollPaddingLeft) || 0;
+    var left = track.scrollLeft + cards[i].getBoundingClientRect().left - track.getBoundingClientRect().left - pad;
+    var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    track.scrollTo({ left: left, behavior: still ? "auto" : "smooth" });
+  }
+  for (var i = 0; i < cards.length; i++) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", "Show " + cards[i].querySelector("h3").textContent);
+    b.onclick = go.bind(null, i);
+    buttons.push(b);
+    dots.appendChild(b);
+  }
+  function mark() {
+    var step = cards[1].offsetLeft - cards[0].offsetLeft || 1;
+    var at = track.scrollLeft >= track.scrollWidth - track.clientWidth - 2
+      ? cards.length - 1 : Math.round(track.scrollLeft / step);
+    buttons.forEach(function (b, j) { b.setAttribute("aria-current", j === at ? "true" : "false"); });
+  }
+  track.parentNode.insertBefore(dots, track.nextSibling);
+  track.addEventListener("scroll", mark, { passive: true });
+  mark();
+})();
+
 // The newest release, so the page never offers an old build.
 fetch("https://api.github.com/repos/Kalaghni/ferrite/releases/latest")
   .then(function (r) { return r.ok ? r.json() : null; })
